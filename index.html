@@ -1,0 +1,1427 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D 真實物理夾公仔機 Arcade</title>
+  <style>
+    :root {
+      --bg-dark: #0f101a;
+      --panel-bg: rgba(20, 23, 38, 0.88);
+      --neon-pink: #ff2a85;
+      --neon-cyan: #00f0ff;
+      --neon-gold: #ffcc00;
+      --neon-green: #00ff88;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body, html {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg-dark);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang HK", sans-serif;
+      color: #fff;
+    }
+    #canvas-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; }
+
+    /* Top Bar */
+    .top-bar {
+      position: absolute; top: 12px; left: 12px; right: 12px; z-index: 10;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; pointer-events: none;
+    }
+    .top-bar > * { pointer-events: auto; }
+
+    .brand-box {
+      background: var(--panel-bg); border: 1px solid rgba(0, 240, 255, 0.4);
+      padding: 8px 14px; border-radius: 12px; backdrop-filter: blur(8px);
+      display: flex; align-items: center; gap: 12px;
+      box-shadow: 0 0 15px rgba(0, 240, 255, 0.15);
+    }
+    .brand-title { font-weight: 800; font-size: 16px; color: var(--neon-cyan); letter-spacing: 0.5px; }
+
+    /* Machine Selector Tabs */
+    .machine-tabs {
+      display: flex; gap: 6px; background: var(--panel-bg); padding: 6px;
+      border-radius: 12px; border: 1px solid rgba(255,255,255,0.15);
+      backdrop-filter: blur(8px); overflow-x: auto; max-width: 100%;
+    }
+    .tab-btn {
+      background: rgba(255,255,255,0.06); border: 1px solid transparent;
+      color: #ccc; padding: 7px 12px; border-radius: 8px; cursor: pointer;
+      font-size: 13px; font-weight: 600; white-space: nowrap; transition: all 0.2s;
+    }
+    .tab-btn:hover { background: rgba(255,255,255,0.15); color: #fff; }
+    .tab-btn.active {
+      background: linear-gradient(135deg, #ff2a85, #ff6b00);
+      color: #fff; border-color: #fff; box-shadow: 0 0 12px rgba(255, 42, 133, 0.5);
+    }
+
+    /* Stats & Economy Panel */
+    .stats-panel {
+      display: flex; gap: 10px; align-items: center;
+      background: var(--panel-bg); padding: 8px 14px; border-radius: 12px;
+      border: 1px solid rgba(255, 204, 0, 0.4); backdrop-filter: blur(8px);
+      font-size: 13px;
+    }
+    .stat-item { display: flex; flex-direction: column; align-items: center; padding: 0 6px; }
+    .stat-label { font-size: 10px; color: #aaa; }
+    .stat-val { font-size: 15px; font-weight: 800; color: var(--neon-gold); }
+    .stat-val.cyan { color: var(--neon-cyan); }
+    .stat-val.pink { color: var(--neon-pink); }
+
+    /* Side Toolbar (Camera & Debug) */
+    .side-tools {
+      position: absolute; top: 75px; right: 12px; z-index: 10;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .tool-btn {
+      background: var(--panel-bg); border: 1px solid rgba(255,255,255,0.2);
+      color: #fff; padding: 8px 12px; border-radius: 10px; cursor: pointer;
+      font-size: 12px; font-weight: 600; backdrop-filter: blur(6px);
+      transition: 0.2s; text-align: right;
+    }
+    .tool-btn:hover { border-color: var(--neon-cyan); color: var(--neon-cyan); }
+    .tool-btn.active { background: rgba(0, 240, 255, 0.2); border-color: var(--neon-cyan); color: var(--neon-cyan); }
+
+    /* Machine Info Banner */
+    .info-banner {
+      position: absolute; top: 75px; left: 12px; z-index: 10;
+      background: var(--panel-bg); border-left: 4px solid var(--neon-pink);
+      padding: 10px 14px; border-radius: 8px; max-width: 310px;
+      backdrop-filter: blur(6px); font-size: 12px; line-height: 1.45;
+      pointer-events: none;
+    }
+    .info-banner h4 { margin: 0 0 4px 0; color: var(--neon-cyan); font-size: 14px; }
+    .pity-bar-wrap {
+      margin-top: 6px; background: rgba(255,255,255,0.1); height: 8px;
+      border-radius: 4px; overflow: hidden;
+    }
+    .pity-bar-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #ffcc00, #ff2a85);
+      transition: width 0.3s;
+    }
+
+    /* Bottom Arcade Control Deck */
+    .control-deck {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 10; display: flex; align-items: center; gap: 20px;
+      background: var(--panel-bg); padding: 14px 24px; border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(10px);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    }
+
+    /* D-Pad */
+    .dpad {
+      display: grid; grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(3, 44px); gap: 4px;
+    }
+    .d-btn {
+      background: #252942; border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 10px; color: #fff; font-size: 18px; font-weight: bold;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; active: scale(0.95); touch-action: none;
+    }
+    .d-btn:active, .d-btn.pressed {
+      background: var(--neon-cyan); color: #000; box-shadow: 0 0 12px var(--neon-cyan);
+    }
+    .d-center {
+      background: radial-gradient(circle, #ff2a85 20%, #7a0035 100%);
+      border-radius: 50%; pointer-events: none;
+    }
+
+    /* Action Buttons */
+    .action-group { display: flex; align-items: center; gap: 14px; }
+    .coin-btn {
+      background: linear-gradient(180deg, #ffe066, #cc9900);
+      color: #221500; border: 2px solid #fff; border-radius: 14px;
+      padding: 12px 16px; font-weight: 800; font-size: 13px; cursor: pointer;
+      box-shadow: 0 4px 15px rgba(255, 204, 0, 0.4); transition: transform 0.1s;
+    }
+    .coin-btn:active { transform: scale(0.95); }
+
+    .drop-btn {
+      width: 86px; height: 86px; border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #ff5599, #cc0052);
+      border: 4px solid #fff; color: #fff; font-weight: 900; font-size: 15px;
+      cursor: pointer; box-shadow: 0 0 20px rgba(255, 42, 133, 0.7), inset 0 -4px 8px rgba(0,0,0,0.5);
+      transition: all 0.1s; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .drop-btn:disabled {
+      background: #444; border-color: #777; box-shadow: none; color: #888; cursor: not-allowed;
+    }
+    .drop-btn:not(:disabled):active { transform: scale(0.93); }
+
+    /* Toast Notification */
+    #toast {
+      position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
+      background: rgba(0, 0, 0, 0.88); border: 2px solid var(--neon-gold);
+      padding: 16px 28px; border-radius: 16px; color: var(--neon-gold);
+      font-size: 22px; font-weight: 900; text-align: center; z-index: 100;
+      opacity: 0; pointer-events: none; transition: all 0.25s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+      box-shadow: 0 0 30px rgba(255, 204, 0, 0.5);
+    }
+    #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+    @media (max-width: 700px) {
+      .info-banner { display: none; }
+      .control-deck { padding: 10px 16px; gap: 14px; width: 95%; justify-content: space-around; }
+      .dpad { grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 38px); }
+      .drop-btn { width: 72px; height: 72px; font-size: 13px; }
+    }
+  </style>
+
+  <!-- ES Module Import Map for Three.js & Cannon-es -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+        "cannon-es": "https://unpkg.com/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+</head>
+<body>
+
+  <div id="canvas-container"></div>
+
+  <!-- Top Navigation & Machine Selector -->
+  <div class="top-bar">
+    <div class="brand-box">
+      <span class="brand-title">🕹️ CLAW PHYSICS 3D</span>
+    </div>
+
+    <div class="machine-tabs">
+      <button class="tab-btn active" data-machine="three_claw">🇹🇼 台式三爪甩爪機</button>
+      <button class="tab-btn" data-machine="two_claw_ufo">🇯🇵 日式兩爪橋渡機</button>
+      <button class="tab-btn" data-machine="octagon_ring">⭕ 塑膠八角環機</button>
+      <button class="tab-btn" data-machine="hanging_ring">🪝 吊環勾爪機</button>
+    </div>
+
+    <div class="stats-panel">
+      <div class="stat-item">
+        <span class="stat-label">錢包金幣</span>
+        <span class="stat-val" id="wallet-coins">100</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">可用局數 (CREDIT)</span>
+        <span class="stat-val cyan" id="credit-count">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">倒數計時</span>
+        <span class="stat-val pink" id="timer-display">--</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">已獲獎品</span>
+        <span class="stat-val" id="prize-count">0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Left Info & Pity Counter -->
+  <div class="info-banner">
+    <h4 id="machine-title">🇹🇼 台式三爪甩爪機 (5幣/局)</h4>
+    <div id="machine-desc">
+      特色：吊線阻尼極低，快速來回按方向鍵可大幅度<b>「甩爪」</b>！具二段爪力（到頂有機率鬆爪），累滿保夾金額即 100% 鎖死強爪直出！
+    </div>
+    <div style="margin-top:8px; display:flex; justify-content:space-between; font-weight:bold;">
+      <span>保夾進度 (Pity):</span>
+      <span id="pity-text" style="color:var(--neon-gold);">0 / 30 幣</span>
+    </div>
+    <div class="pity-bar-wrap">
+      <div class="pity-bar-fill" id="pity-bar"></div>
+    </div>
+    <div style="margin-top:6px; font-size:11px; color:#aaa;">
+      ⌨️ 鍵盤：<b>WASD / 方向鍵</b> 移動甩爪 ｜ <b>Space</b> 下爪
+    </div>
+  </div>
+
+  <!-- Right Camera & Debug Tools -->
+  <div class="side-tools">
+    <button class="tool-btn active" id="cam-front">📷 正面視角 (對左右)</button>
+    <button class="tool-btn" id="cam-side">📐 側面 90° (睇深度)</button>
+    <button class="tool-btn" id="btn-debug">🔍 顯示物理碰撞框: 關</button>
+    <button class="tool-btn" id="btn-reset">🔄 重新擺設獎品 (補貨)</button>
+    <button class="tool-btn" id="btn-free-coin">💰 免費領 50 金幣</button>
+  </div>
+
+  <!-- Center Toast -->
+  <div id="toast">🎉 恭喜出貨！！ 🎉</div>
+
+  <!-- Bottom Arcade Controls -->
+  <div class="control-deck">
+    <div class="dpad">
+      <div></div>
+      <button class="d-btn" data-dir="up">▲</button>
+      <div></div>
+      <button class="d-btn" data-dir="left">◀</button>
+      <div class="d-center"></div>
+      <button class="d-btn" data-dir="right">▶</button>
+      <div></div>
+      <button class="d-btn" data-dir="down">▼</button>
+      <div></div>
+    </div>
+
+    <div class="action-group">
+      <button class="coin-btn" id="btn-insert-coin">
+        🪙 投幣 (5幣)<br><span style="font-size:10px;">INSERT COIN</span>
+      </button>
+      <button class="drop-btn" id="btn-drop" disabled>
+        <span>下爪</span>
+        <span style="font-size:10px; font-weight:normal;">DROP</span>
+      </button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import * as CANNON from 'cannon-es';
+
+    // ==========================================
+    // 1. 音效合成器 (Web Audio API - 免外部檔案)
+    // ==========================================
+    class SoundFX {
+      constructor() {
+        this.ctx = null;
+      }
+      init() {
+        if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      playTone(freq, type, duration, vol = 0.12, slideTo = null) {
+        try {
+          this.init();
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+          if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, this.ctx.currentTime + duration);
+          gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + duration);
+        } catch (e) {}
+      }
+      coin() {
+        this.playTone(987.77, 'sine', 0.08, 0.15);
+        setTimeout(() => this.playTone(1318.51, 'sine', 0.25, 0.15), 80);
+      }
+      drop() { this.playTone(440, 'triangle', 0.35, 0.12, 180); }
+      grab() { this.playTone(220, 'sawtooth', 0.15, 0.12, 520); }
+      slip() { this.playTone(350, 'sine', 0.2, 0.1, 140); }
+      win() {
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((n, i) => setTimeout(() => this.playTone(n, 'triangle', 0.28, 0.18), i * 110));
+      }
+    }
+    const sfx = new SoundFX();
+
+    // ==========================================
+    // 2. 四大機款設定檔 (Machine Configurations)
+    // ==========================================
+    const MACHINES = {
+      three_claw: {
+        name: '🇹🇼 台式三爪甩爪機 (5幣/局)',
+        desc: '特色：吊線阻尼極低，快速來回切換方向鍵可大幅度<b>「甩爪」</b>！具二段爪力（到頂有機率鬆爪），累滿保夾金額即 100% 強爪直出！',
+        cost: 5,
+        pityMax: 30,
+        prongCount: 3,
+        swingDamping: 0.16, // 極低阻尼 -> 容易甩爪
+        gantrySpeed: 2.35,
+        dropMinY: 0.72,
+        strongGrip: 1.0,
+        weakGrip: 0.24,     // 二段弱爪（除非保夾）
+        tipAngle: 0.95,     // 標準內勾角度
+        baffleHeight: 0.72
+      },
+      two_claw_ufo: {
+        name: '🇯🇵 日式兩爪橋渡機 (5幣/局)',
+        desc: '特色：天車穩定不亂晃，爪尖配備高摩擦防滑膠。利用<b>「壓箱、插縫、翻滾」</b>令公仔盒穿過平行雙槓（橋渡し）跌落底部即出貨！',
+        cost: 5,
+        pityMax: 35,
+        prongCount: 2,
+        swingDamping: 0.88, // 高阻尼 -> 穩定對位
+        gantrySpeed: 1.55,
+        dropMinY: 0.78,
+        strongGrip: 0.92,
+        weakGrip: 0.65,
+        tipAngle: 1.15,
+        baffleHeight: 0.55
+      },
+      octagon_ring: {
+        name: '⭕ 塑膠八角環機 (5幣/局)',
+        desc: '特色：採用 <b>10段複合碰撞體</b> 構建真實中空八角環！請切換側面視角，將一邊爪尖<b>精準插進塑膠環孔內</b>勾離雙槓！',
+        cost: 5,
+        pityMax: 40,
+        prongCount: 2,
+        swingDamping: 0.65,
+        gantrySpeed: 1.5,
+        dropMinY: 1.05,
+        strongGrip: 0.95,
+        weakGrip: 0.75,
+        tipAngle: 1.28,     // 銳利倒勾爪尖
+        baffleHeight: 0.55
+      },
+      hanging_ring: {
+        name: '🪝 吊環勾爪機 (5幣/局)',
+        desc: '特色：禮盒頂部設有<b>直立中空金屬吊環</b>！請配合「正面 + 側面90°視角」對準X/Z深度，令倒勾爪尖穿入吊環孔內直接吊起！',
+        cost: 5,
+        pityMax: 35,
+        prongCount: 2,
+        swingDamping: 0.55,
+        gantrySpeed: 1.5,
+        dropMinY: 1.12,
+        strongGrip: 1.0,
+        weakGrip: 0.85,
+        tipAngle: 1.32,
+        baffleHeight: 0.65
+      }
+    };
+
+    // ==========================================
+    // 3. 全域遊戲狀態 (Game State)
+    // ==========================================
+    let currentMachineKey = 'three_claw';
+    let walletCoins = 100;
+    let credits = 0;
+    let pitySpent = 0;
+    let prizesWon = 0;
+    let timeLeft = 0;
+    let timerInterval = null;
+    let debugMode = false;
+
+    // 爪機狀態機: IDLE | READY | DROPPING | GRABBING | ASCENDING | RETURNING | RELEASING
+    let clawState = 'IDLE';
+    let stateTimer = 0;
+    let clawOpenRatio = 1.0;   // 1.0 = 全開, 0.0 = 全合
+    let currentGripPower = 0;  // 當前電磁鐵爪力 (0 ~ 1)
+    let isPityRound = false;
+
+    // 洞口座標 (左前方)
+    const CHUTE_POS = { x: -1.35, z: 1.05 };
+
+    // ==========================================
+    // 4. Three.js 場景與 Cannon-es 物理世界初始化
+    // ==========================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0d17);
+    scene.fog = new THREE.FogExp2(0x0b0d17, 0.045);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 3.6, 6.4);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 1.3, 0);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI / 2 + 0.05;
+    controls.minDistance = 3.2;
+    controls.maxDistance = 10;
+
+    // 燈光設定
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+    scene.add(ambientLight);
+
+    const spotLight = new THREE.SpotLight(0xfff5e6, 2.5);
+    spotLight.position.set(0, 6.5, 2.0);
+    spotLight.angle = Math.PI / 3;
+    spotLight.penumbra = 0.5;
+    spotLight.castShadow = true;
+    spotLight.shadow.mapSize.set(1024, 1024);
+    scene.add(spotLight);
+
+    const neonLight1 = new THREE.PointLight(0xff2a85, 1.5, 8);
+    neonLight1.position.set(-2.2, 3.5, 1.8);
+    scene.add(neonLight1);
+
+    const neonLight2 = new THREE.PointLight(0x00f0ff, 1.5, 8);
+    neonLight2.position.set(2.2, 3.5, -1.8);
+    scene.add(neonLight2);
+
+    // Cannon-es 物理世界
+    const world = new CANNON.World();
+    world.gravity.set(0, -9.82, 0);
+    world.solver.iterations = 18; // 高迭代確保複合圓環與爪尖不穿模
+    world.allowSleep = false;
+
+    const matGround = new CANNON.Material('ground');
+    const matClaw = new CANNON.Material('claw');
+    const matPrize = new CANNON.Material('prize');
+    const matRubber = new CANNON.Material('rubber');
+
+    world.addContactMaterial(new CANNON.ContactMaterial(matClaw, matPrize, { friction: 0.85, restitution: 0.05 }));
+    world.addContactMaterial(new CANNON.ContactMaterial(matRubber, matPrize, { friction: 0.95, restitution: 0.02 }));
+    world.addContactMaterial(new CANNON.ContactMaterial(matGround, matPrize, { friction: 0.45, restitution: 0.15 }));
+
+    // 儲存動態物件與機台結構以便切換清理
+    let stageFixtures = []; // { mesh, body }
+    let prizes = [];        // { mesh, body, scored }
+    let debugMeshes = [];
+
+    // ==========================================
+    // 5. 建立機台外框與天車 + 鐘擺甩爪系統
+    // ==========================================
+    const CABINET_W = 4.2;
+    const CABINET_D = 3.4;
+    const CABINET_H = 4.4;
+
+    function buildCabinetFrame() {
+      const frameGroup = new THREE.Group();
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x1d2238, metalness: 0.7, roughness: 0.3 });
+      const neonMatPink = new THREE.MeshBasicMaterial({ color: 0xff2a85 });
+      const neonMatCyan = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+
+      // 四角立柱
+      const corners = [
+        [-CABINET_W/2, -CABINET_D/2], [CABINET_W/2, -CABINET_D/2],
+        [-CABINET_W/2, CABINET_D/2],  [CABINET_W/2, CABINET_D/2]
+      ];
+      corners.forEach(([cx, cz], i) => {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.14, CABINET_H, 0.14), pillarMat);
+        pillar.position.set(cx, CABINET_H/2 - 0.5, cz);
+        frameGroup.add(pillar);
+
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.04, CABINET_H - 0.2, 0.04), i % 2 === 0 ? neonMatPink : neonMatCyan);
+        strip.position.set(cx * 0.96, CABINET_H/2 - 0.5, cz * 0.96);
+        frameGroup.add(strip);
+      });
+
+      // 頂蓋邊框
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(CABINET_W + 0.2, 0.25, CABINET_D + 0.2), pillarMat);
+      roof.position.set(0, CABINET_H - 0.4, 0);
+      frameGroup.add(roof);
+
+      // 底座深淵承接底板
+      const baseMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(CABINET_W, 0.4, CABINET_D),
+        new THREE.MeshStandardMaterial({ color: 0x090b12, roughness: 0.9 })
+      );
+      baseMesh.position.set(0, -0.7, 0);
+      frameGroup.add(baseMesh);
+
+      // 四周透明玻璃物理牆 (防止獎品飛出機外)
+      const wallDefs = [
+        { pos: [0, 1.8, -CABINET_D/2], size: [CABINET_W/2, 2.2, 0.08] },
+        { pos: [0, 1.8, CABINET_D/2],  size: [CABINET_W/2, 2.2, 0.08] },
+        { pos: [-CABINET_W/2, 1.8, 0], size: [0.08, 2.2, CABINET_D/2] },
+        { pos: [CABINET_W/2, 1.8, 0],  size: [0.08, 2.2, CABINET_D/2] }
+      ];
+      wallDefs.forEach(w => {
+        const b = new CANNON.Body({ mass: 0, material: matGround });
+        b.addShape(new CANNON.Box(new CANNON.Vec3(...w.size)));
+        b.position.set(...w.pos);
+        world.addBody(b);
+      });
+
+      // 出貨洞口發光邊框 (左前方)
+      const chuteRing = new THREE.Mesh(
+        new THREE.BoxGeometry(1.25, 0.08, 1.25),
+        new THREE.MeshBasicMaterial({ color: 0x00ff88, wireframe: true })
+      );
+      chuteRing.position.set(CHUTE_POS.x, -0.15, CHUTE_POS.z);
+      frameGroup.add(chuteRing);
+
+      scene.add(frameGroup);
+    }
+    buildCabinetFrame();
+
+    // --- 天車 (Gantry) 與 鐘擺爪體 (Swinging Claw Hub) ---
+    const GANTRY_TOP_Y = 3.55;
+    const ROPE_LENGTH = 0.72; // 吊線鐘擺長度
+
+    // 1. 頂部滑軌與天車視覺
+    const gantryRailMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(CABINET_W - 0.2, 0.07, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x8899aa, metalness: 0.8, roughness: 0.2 })
+    );
+    gantryRailMesh.position.set(0, GANTRY_TOP_Y, 0);
+    scene.add(gantryRailMesh);
+
+    const gantryCartMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.16, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0xff2a85, metalness: 0.5, roughness: 0.3 })
+    );
+    gantryCartMesh.position.set(CHUTE_POS.x, GANTRY_TOP_Y, CHUTE_POS.z);
+    scene.add(gantryCartMesh);
+
+    // 2. 絞盤錨點剛體 (Kinematic - 控制 X, Y, Z 位移)
+    const winchBody = new CANNON.Body({
+      mass: 0,
+      type: CANNON.Body.KINEMATIC,
+      position: new CANNON.Vec3(CHUTE_POS.x, GANTRY_TOP_Y, CHUTE_POS.z)
+    });
+    world.addBody(winchBody);
+
+    // 3. 爪體主剛體 (Dynamic - 透過 PointToPointConstraint 懸掛於絞盤下，產生真實甩爪慣性!)
+    const clawBody = new CANNON.Body({
+      mass: 2.8,
+      material: matClaw,
+      position: new CANNON.Vec3(CHUTE_POS.x, GANTRY_TOP_Y - ROPE_LENGTH, CHUTE_POS.z),
+      linearDamping: 0.15,
+      angularDamping: 0.16
+    });
+    world.addBody(clawBody);
+
+    // 連接絞盤與爪頂的球形鐘擺關節
+    const ropeConstraint = new CANNON.PointToPointConstraint(
+      winchBody,
+      new CANNON.Vec3(0, -0.1, 0),
+      clawBody,
+      new CANNON.Vec3(0, ROPE_LENGTH, 0)
+    );
+    world.addConstraint(ropeConstraint);
+
+    // 吊線視覺線條
+    const ropeLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const ropeLineMesh = new THREE.Line(
+      ropeLineGeo,
+      new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 2 })
+    );
+    scene.add(ropeLineMesh);
+
+    // 爪體視覺群組
+    const clawVisualGroup = new THREE.Group();
+    scene.add(clawVisualGroup);
+
+    // 動態計算爪片與爪尖幾何（確保 Three.js 視覺與 Cannon-es 複合碰撞體 100% 同步）
+    let prongVisuals = [];
+    let prongShapeIndices = []; // 紀錄每隻爪片在 clawBody.shapes 中的 index
+
+    function getProngLocalTransform(prongIndex, totalProngs, openRatio, tipInwardAngle) {
+      const yaw = (prongIndex / totalProngs) * Math.PI * 2 + (totalProngs === 2 ? 0 : Math.PI / 6);
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+
+      // 爪臂張開角度 (全開 ~0.72 rad, 閉合 ~0.10 rad)
+      const spreadAngle = 0.08 + openRatio * 0.65;
+
+      // Upper/Main Arm Box
+      const armOffsetBase = new THREE.Vector3(0.14, 0, 0);
+      const qArmPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -spreadAngle);
+      const armLocalPos = new THREE.Vector3(0.12, -0.22, 0).applyQuaternion(qArmPitch).add(armOffsetBase).applyQuaternion(qYaw);
+      const armLocalQuat = qYaw.clone().multiply(qArmPitch);
+
+      // Inward Hook Tip Box (關鍵：向內彎曲的爪尖，用來勾入八角環/吊環或托起公仔)
+      const qTipPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), tipInwardAngle);
+      const tipRelToArm = new THREE.Vector3(0.0, -0.22, 0).add(
+        new THREE.Vector3(0.0, -0.11, 0).applyQuaternion(qTipPitch)
+      );
+      const tipLocalPos = armOffsetBase.clone()
+        .add(new THREE.Vector3(0.12, -0.22, 0).applyQuaternion(qArmPitch))
+        .add(tipRelToArm.applyQuaternion(qArmPitch))
+        .applyQuaternion(qYaw);
+      const tipLocalQuat = qYaw.clone().multiply(qArmPitch).multiply(qTipPitch);
+
+      return { armLocalPos, armLocalQuat, tipLocalPos, tipLocalQuat };
+    }
+
+    function rebuildClawGeometry(config) {
+      // 清除舊爪片形狀與視覺
+      while (clawBody.shapes.length > 0) {
+        clawBody.shapes.pop();
+        clawBody.shapeOffsets.pop();
+        clawBody.shapeOrientations.pop();
+      }
+      while (clawVisualGroup.children.length > 0) {
+        clawVisualGroup.remove(clawVisualGroup.children[0]);
+      }
+      prongVisuals = [];
+      prongShapeIndices = [];
+
+      // 1. 爪心圓柱頭 (Palm Hub)
+      clawBody.addShape(new CANNON.Sphere(0.16), new CANNON.Vec3(0, 0.05, 0));
+      const hubMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.17, 0.21, 0.22, 16),
+        new THREE.MeshStandardMaterial({ color: 0xe0e6ed, metalness: 0.8, roughness: 0.2 })
+      );
+      hubMesh.position.set(0, 0.05, 0);
+      clawVisualGroup.add(hubMesh);
+
+      const capMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.15, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xff2a85, emissive: 0x440022 })
+      );
+      capMesh.position.set(0, 0.18, 0);
+      clawVisualGroup.add(capMesh);
+
+      // 2. 各隻爪臂 + 爪尖倒勾 (Arm + Hook Tip)
+      const armHalfExtents = new CANNON.Vec3(0.032, 0.22, 0.045);
+      const tipHalfExtents = new CANNON.Vec3(0.028, 0.12, 0.048);
+
+      const metalMat = new THREE.MeshStandardMaterial({ color: 0xd8dee9, metalness: 0.85, roughness: 0.15 });
+      const rubberTipMat = new THREE.MeshStandardMaterial({ color: 0xff2a85, roughness: 0.7 });
+
+      for (let i = 0; i < config.prongCount; i++) {
+        const tf = getProngLocalTransform(i, config.prongCount, clawOpenRatio, config.tipAngle);
+
+        const armShapeIdx = clawBody.shapes.length;
+        clawBody.addShape(
+          new CANNON.Box(armHalfExtents),
+          new CANNON.Vec3(tf.armLocalPos.x, tf.armLocalPos.y, tf.armLocalPos.z),
+          new CANNON.Quaternion(tf.armLocalQuat.x, tf.armLocalQuat.y, tf.armLocalQuat.z, tf.armLocalQuat.w)
+        );
+
+        const tipShapeIdx = clawBody.shapes.length;
+        clawBody.addShape(
+          new CANNON.Box(tipHalfExtents),
+          new CANNON.Vec3(tf.tipLocalPos.x, tf.tipLocalPos.y, tf.tipLocalPos.z),
+          new CANNON.Quaternion(tf.tipLocalQuat.x, tf.tipLocalQuat.y, tf.tipLocalQuat.z, tf.tipLocalQuat.w)
+        );
+
+        prongShapeIndices.push({ armShapeIdx, tipShapeIdx });
+
+        // Three.js 視覺爪臂與防滑膠爪尖
+        const armMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(armHalfExtents.x * 2, armHalfExtents.y * 2, armHalfExtents.z * 2),
+          metalMat
+        );
+        const tipMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(tipHalfExtents.x * 2, tipHalfExtents.y * 2, tipHalfExtents.z * 2),
+          rubberTipMat
+        );
+        armMesh.castShadow = true;
+        tipMesh.castShadow = true;
+        clawVisualGroup.add(armMesh, tipMesh);
+        prongVisuals.push({ armMesh, tipMesh });
+      }
+
+      clawBody.angularDamping = config.swingDamping;
+      clawBody.updateMassProperties();
+      clawBody.updateBoundingRadius();
+    }
+
+    function syncClawProngs(config) {
+      for (let i = 0; i < config.prongCount; i++) {
+        const tf = getProngLocalTransform(i, config.prongCount, clawOpenRatio, config.tipAngle);
+        const { armShapeIdx, tipShapeIdx } = prongShapeIndices[i];
+        const { armMesh, tipMesh } = prongVisuals[i];
+
+        clawBody.shapeOffsets[armShapeIdx].set(tf.armLocalPos.x, tf.armLocalPos.y, tf.armLocalPos.z);
+        clawBody.shapeOrientations[armShapeIdx].set(tf.armLocalQuat.x, tf.armLocalQuat.y, tf.armLocalQuat.z, tf.armLocalQuat.w);
+
+        clawBody.shapeOffsets[tipShapeIdx].set(tf.tipLocalPos.x, tf.tipLocalPos.y, tf.tipLocalPos.z);
+        clawBody.shapeOrientations[tipShapeIdx].set(tf.tipLocalQuat.x, tf.tipLocalQuat.y, tf.tipLocalQuat.z, tf.tipLocalQuat.w);
+
+        armMesh.position.copy(tf.armLocalPos);
+        armMesh.quaternion.copy(tf.armLocalQuat);
+        tipMesh.position.copy(tf.tipLocalPos);
+        tipMesh.quaternion.copy(tf.tipLocalQuat);
+      }
+      clawBody.updateBoundingRadius();
+      clawBody.aabbNeedsUpdate = true;
+    }
+
+    // ==========================================
+    // 6. 場景與四大機款獎品生成 (Stage & Prizes Builder)
+    // ==========================================
+    function addStageBlock(pos, halfSize, color, material = matGround, transparent = false, opacity = 1.0) {
+      const body = new CANNON.Body({ mass: 0, material });
+      body.addShape(new CANNON.Box(new CANNON.Vec3(...halfSize)));
+      body.position.set(...pos);
+      world.addBody(body);
+
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(halfSize[0]*2, halfSize[1]*2, halfSize[2]*2),
+        new THREE.MeshStandardMaterial({
+          color, transparent, opacity,
+          roughness: material === matRubber ? 0.8 : 0.3,
+          metalness: material === matRubber ? 0.1 : 0.4
+        })
+      );
+      mesh.position.set(...pos);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      scene.add(mesh);
+
+      stageFixtures.push({ mesh, body });
+    }
+
+    // 建立可自訂圖案的公仔盒貼圖
+    function createBoxTexture(title, bgHex, accentHex) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256; canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = bgHex;
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = 14;
+      ctx.strokeRect(10, 10, 236, 236);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(title, 128, 115);
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillStyle = accentHex;
+      ctx.fillText('LIMITED FIGURE', 128, 165);
+      const tex = new THREE.CanvasTexture(canvas);
+      return tex;
+    }
+
+    function clearStageAndPrizes() {
+      stageFixtures.forEach(f => {
+        scene.remove(f.mesh);
+        world.removeBody(f.body);
+      });
+      stageFixtures = [];
+
+      prizes.forEach(p => {
+        scene.remove(p.mesh);
+        world.removeBody(p.body);
+      });
+      prizes = [];
+      clearDebugWireframes();
+    }
+
+    // --- 獎品生成函式 ---
+    // A. 圓滾滾複合碰撞體公仔 (三爪機專用)
+    function spawnPlushie(x, y, z, colorHex, earColorHex) {
+      const body = new CANNON.Body({ mass: 0.55, material: matPrize, linearDamping: 0.25, angularDamping: 0.35 });
+      // 身體 + 頭 + 雙耳 (複合碰撞體令爪尖可以卡在頸部或耳朵下！)
+      body.addShape(new CANNON.Sphere(0.24), new CANNON.Vec3(0, -0.1, 0));
+      body.addShape(new CANNON.Sphere(0.21), new CANNON.Vec3(0, 0.18, 0));
+      body.addShape(new CANNON.Sphere(0.08), new CANNON.Vec3(-0.14, 0.36, 0));
+      body.addShape(new CANNON.Sphere(0.08), new CANNON.Vec3(0.14, 0.36, 0));
+      body.position.set(x, y, z);
+      world.addBody(body);
+
+      const group = new THREE.Group();
+      const mainMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.65 });
+      const earMat = new THREE.MeshStandardMaterial({ color: earColorHex, roughness: 0.65 });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 16), mainMat);
+      torso.position.set(0, -0.1, 0);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 20, 16), mainMat);
+      head.position.set(0, 0.18, 0);
+      const earL = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 12), earMat);
+      earL.position.set(-0.14, 0.36, 0);
+      const earR = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 12), earMat);
+      earR.position.set(0.14, 0.36, 0);
+
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), eyeMat);
+      eyeL.position.set(-0.07, 0.22, 0.19);
+      const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), eyeMat);
+      eyeR.position.set(0.07, 0.22, 0.19);
+
+      group.add(torso, head, earL, earR, eyeL, eyeR);
+      group.traverse(m => { if (m.isMesh) m.castShadow = true; });
+      scene.add(group);
+
+      prizes.push({ mesh: group, body, scored: false });
+    }
+
+    // B. 日式橋渡長方體公仔盒 (兩爪機專用)
+    function spawnFigureBox(x, y, z, title, bgHex, accentHex) {
+      const halfExt = new CANNON.Vec3(0.32, 0.22, 0.44);
+      const body = new CANNON.Body({ mass: 0.68, material: matPrize, linearDamping: 0.15, angularDamping: 0.25 });
+      body.addShape(new CANNON.Box(halfExt));
+      body.position.set(x, y, z);
+      world.addBody(body);
+
+      const tex = createBoxTexture(title, bgHex, accentHex);
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(halfExt.x*2, halfExt.y*2, halfExt.z*2),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 })
+      );
+      mesh.castShadow = true;
+      scene.add(mesh);
+
+      prizes.push({ mesh, body, scored: false });
+    }
+
+    // C. 中空塑膠八角環獎品 (Octagon Ring - 10段複合剛體圍成真正中空圓環)
+    function spawnOctagonRingPrize(x, y, z, colorHex) {
+      const body = new CANNON.Body({ mass: 0.6, material: matPrize, linearDamping: 0.2, angularDamping: 0.3 });
+      const group = new THREE.Group();
+
+      // 1. 底部獎品盒
+      const boxHalf = new CANNON.Vec3(0.24, 0.22, 0.24);
+      const boxOffset = new CANNON.Vec3(0, -0.18, -0.36);
+      body.addShape(new CANNON.Box(boxHalf), boxOffset);
+
+      const boxMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(boxHalf.x*2, boxHalf.y*2, boxHalf.z*2),
+        new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.3 })
+      );
+      boxMesh.position.copy(boxOffset);
+      group.add(boxMesh);
+
+      // 2. 連接桿
+      const neckHalf = new CANNON.Vec3(0.05, 0.03, 0.14);
+      const neckOffset = new CANNON.Vec3(0, 0.02, -0.12);
+      body.addShape(new CANNON.Box(neckHalf), neckOffset);
+
+      const neckMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(neckHalf.x*2, neckHalf.y*2, neckHalf.z*2),
+        new THREE.MeshStandardMaterial({ color: 0xffffff })
+      );
+      neckMesh.position.copy(neckOffset);
+      group.add(neckMesh);
+
+      // 3. 水平中空八角塑膠環 (半徑 R = 0.34m，內孔直徑 ~0.6m，爪尖可輕鬆插入勾住!)
+      const R = 0.34;
+      const segments = 10;
+      const segHalf = new CANNON.Vec3(0.115, 0.035, 0.035);
+      const ringMat = new THREE.MeshStandardMaterial({ color: 0xffea00, roughness: 0.2 });
+
+      for (let i = 0; i < segments; i++) {
+        const angle = (i / segments) * Math.PI * 2;
+        const sx = Math.cos(angle) * R;
+        const sz = Math.sin(angle) * R + 0.22;
+        const q = new CANNON.Quaternion();
+        q.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), -angle + Math.PI / 2);
+
+        body.addShape(new CANNON.Box(segHalf), new CANNON.Vec3(sx, 0.02, sz), q);
+
+        const segMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(segHalf.x*2, segHalf.y*2, segHalf.z*2),
+          ringMat
+        );
+        segMesh.position.set(sx, 0.02, sz);
+        segMesh.quaternion.set(q.x, q.y, q.z, q.w);
+        group.add(segMesh);
+      }
+
+      body.position.set(x, y, z);
+      world.addBody(body);
+      group.traverse(m => { if (m.isMesh) m.castShadow = true; });
+      scene.add(group);
+
+      prizes.push({ mesh: group, body, scored: false });
+    }
+
+    // D. 頂部直立中空吊環獎品 (Hanging Ring - 10段垂直中空環供勾爪穿入)
+    function spawnHangingRingPrize(x, y, z, colorHex) {
+      const body = new CANNON.Body({ mass: 0.52, material: matPrize, linearDamping: 0.25, angularDamping: 0.4 });
+      const group = new THREE.Group();
+
+      // 1. 下方禮盒
+      const boxHalf = new CANNON.Vec3(0.22, 0.22, 0.22);
+      const boxOffset = new CANNON.Vec3(0, -0.22, 0);
+      body.addShape(new CANNON.Box(boxHalf), boxOffset);
+
+      const boxMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(boxHalf.x*2, boxHalf.y*2, boxHalf.z*2),
+        new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35 })
+      );
+      boxMesh.position.copy(boxOffset);
+      group.add(boxMesh);
+
+      // 2. 頂部直立中空吊環 (位於 X-Y 平面，半徑 R = 0.24m，考驗側面視角對準 Z 軸深度!)
+      const R = 0.24;
+      const segments = 10;
+      const segHalf = new CANNON.Vec3(0.08, 0.028, 0.032);
+      const ringMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, metalness: 0.7, roughness: 0.2 });
+
+      for (let i = 0; i < segments; i++) {
+        const angle = (i / segments) * Math.PI * 2;
+        const sx = Math.cos(angle) * R;
+        const sy = Math.sin(angle) * R + 0.24;
+        const q = new CANNON.Quaternion();
+        q.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), angle + Math.PI / 2);
+
+        body.addShape(new CANNON.Box(segHalf), new CANNON.Vec3(sx, sy, 0), q);
+
+        const segMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(segHalf.x*2, segHalf.y*2, segHalf.z*2),
+          ringMat
+        );
+        segMesh.position.set(sx, sy, 0);
+        segMesh.quaternion.set(q.x, q.y, q.z, q.w);
+        group.add(segMesh);
+      }
+
+      body.position.set(x, y, z);
+      world.addBody(body);
+      group.traverse(m => { if (m.isMesh) m.castShadow = true; });
+      scene.add(group);
+
+      prizes.push({ mesh: group, body, scored: false });
+    }
+
+    // --- 根據選擇的機款建造舞台與擺設 ---
+    function loadMachineStage(machineKey) {
+      clearStageAndPrizes();
+      const cfg = MACHINES[machineKey];
+      rebuildClawGeometry(cfg);
+
+      // 出貨洞口透明壓克力擋板 (Baffle)
+      addStageBlock([-0.68, cfg.baffleHeight / 2, 0.95], [0.04, cfg.baffleHeight / 2, 0.65], 0x88eeff, matGround, true, 0.35);
+      addStageBlock([-1.35, cfg.baffleHeight / 2, 0.32], [0.65, cfg.baffleHeight / 2, 0.04], 0x88eeff, matGround, true, 0.35);
+
+      if (machineKey === 'three_claw') {
+        // 台式三爪機平台 (除左前洞口外全鋪平)
+        addStageBlock([0.65, 0, 0], [1.35, 0.12, 1.65], 0x232946);
+        addStageBlock([-1.35, 0, -0.68], [0.65, 0.12, 0.95], 0x232946);
+
+        const colors = [
+          [0xff6b9d, 0xffacc7], [0x55d6be, 0xa8f9ec], [0xffd166, 0xffe8a3],
+          [0xa06cd5, 0xd2b7e5], [0x4cc9f0, 0x90e0ef], [0xff9f1c, 0xffbf69]
+        ];
+        const coords = [
+          [0.1, 0.55, 0.6], [0.85, 0.55, 0.5], [0.35, 0.55, -0.35],
+          [1.1, 0.55, -0.4], [-0.9, 0.55, -0.6], [-0.15, 0.55, -0.95]
+        ];
+        coords.forEach((pos, idx) => {
+          spawnPlushie(pos[0], pos[1], pos[2], colors[idx][0], colors[idx][1]);
+        });
+
+      } else if (machineKey === 'two_claw_ufo') {
+        // 日式橋渡機 (平行防滑矽膠雙槓，下方縷空直通出貨區)
+        addStageBlock([-1.35, 0, -0.68], [0.65, 0.12, 0.95], 0x1f243a);
+        // 3 條防滑粉紅矽膠平行棍 (間距可讓公仔盒翻轉跌落!)
+        addStageBlock([0.65, 0.55, -0.52], [1.35, 0.045, 0.055], 0xff2a85, matRubber);
+        addStageBlock([0.65, 0.55, 0.15],  [1.35, 0.045, 0.055], 0xff2a85, matRubber);
+        addStageBlock([0.65, 0.55, 0.82],  [1.35, 0.045, 0.055], 0xff2a85, matRubber);
+
+        spawnFigureBox(0.25, 0.92, -0.18, 'GEAR 5', '#1b1429', '#00f0ff');
+        spawnFigureBox(1.15, 0.92, -0.18, 'EVA-01', '#261447', '#00ff88');
+        spawnFigureBox(0.65, 0.92, 0.48,  'SSR BOX', '#3a0ca3', '#ffcc00');
+
+      } else if (machineKey === 'octagon_ring') {
+        // 塑膠八角環機：後方高台 + 雙軌支撐架，中空八角環懸空伸出
+        addStageBlock([0.65, 0.25, -0.95], [1.35, 0.35, 0.55], 0x22273e);
+        // 支撐八角環的雙橫桿
+        addStageBlock([0.65, 0.62, -0.25], [1.35, 0.04, 0.04], 0xffcc00, matRubber);
+        addStageBlock([0.65, 0.62, 0.22],  [1.35, 0.04, 0.04], 0xffcc00, matRubber);
+
+        spawnOctagonRingPrize(0.15, 0.95, -0.22, 0xff2a85);
+        spawnOctagonRingPrize(1.15, 0.95, -0.22, 0x00f0ff);
+
+      } else if (machineKey === 'hanging_ring') {
+        // 吊環勾爪機：高台擺放帶直立中空吊環的禮盒
+        addStageBlock([0.65, 0.2, 0], [1.35, 0.25, 1.5], 0x22273e);
+        addStageBlock([-1.35, 0.2, -0.68], [0.65, 0.25, 0.9], 0x22273e);
+
+        spawnHangingRingPrize(0.15, 0.85, 0.45, 0xff2a85);
+        spawnHangingRingPrize(1.05, 0.85, 0.45, 0xff9900);
+        spawnHangingRingPrize(0.55, 0.85, -0.45, 0x7209b7);
+      }
+
+      if (debugMode) rebuildDebugWireframes();
+      updateUI();
+    }
+
+    // ==========================================
+    // 7. 物理碰撞框檢視器 (Debug Wireframe Renderer)
+    // ==========================================
+    function clearDebugWireframes() {
+      debugMeshes.forEach(item => scene.remove(item.mesh));
+      debugMeshes = [];
+    }
+
+    function rebuildDebugWireframes() {
+      clearDebugWireframes();
+      if (!debugMode) return;
+
+      const wireMat = new THREE.MeshBasicMaterial({ color: 0x00ff88, wireframe: true });
+      const bodiesToInspect = [clawBody, ...prizes.map(p => p.body)];
+
+      bodiesToInspect.forEach(body => {
+        body.shapes.forEach((shape, idx) => {
+          let geo = null;
+          if (shape instanceof CANNON.Box) {
+            geo = new THREE.BoxGeometry(shape.halfExtents.x*2, shape.halfExtents.y*2, shape.halfExtents.z*2);
+          } else if (shape instanceof CANNON.Sphere) {
+            geo = new THREE.SphereGeometry(shape.radius, 10, 10);
+          }
+          if (geo) {
+            const mesh = new THREE.Mesh(geo, wireMat);
+            scene.add(mesh);
+            debugMeshes.push({ mesh, body, shapeIdx: idx });
+          }
+        });
+      });
+    }
+
+    function syncDebugWireframes() {
+      if (!debugMode) return;
+      const tmpPos = new THREE.Vector3();
+      const tmpQuat = new THREE.Quaternion();
+      const bodyPos = new THREE.Vector3();
+      const bodyQuat = new THREE.Quaternion();
+
+      debugMeshes.forEach(item => {
+        const { mesh, body, shapeIdx } = item;
+        if (!body.shapes[shapeIdx]) return;
+        bodyPos.copy(body.position);
+        bodyQuat.copy(body.quaternion);
+
+        const offset = body.shapeOffsets[shapeIdx];
+        const orient = body.shapeOrientations[shapeIdx];
+
+        tmpPos.set(offset.x, offset.y, offset.z).applyQuaternion(bodyQuat).add(bodyPos);
+        tmpQuat.set(orient.x, orient.y, orient.z, orient.w).premultiply(bodyQuat);
+
+        mesh.position.copy(tmpPos);
+        mesh.quaternion.copy(tmpQuat);
+      });
+    }
+
+    // ==========================================
+    // 8. 玩家輸入、投幣與自動夾取流程
+    // ==========================================
+    const inputState = { up: false, down: false, left: false, right: false };
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.innerHTML = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    function updateUI() {
+      const cfg = MACHINES[currentMachineKey];
+      document.getElementById('wallet-coins').textContent = walletCoins;
+      document.getElementById('credit-count').textContent = credits;
+      document.getElementById('prize-count').textContent = prizesWon;
+      document.getElementById('machine-title').textContent = cfg.name;
+      document.getElementById('machine-desc').innerHTML = cfg.desc;
+
+      const pityPct = Math.min(100, (pitySpent / cfg.pityMax) * 100);
+      document.getElementById('pity-bar').style.width = `${pityPct}%`;
+      document.getElementById('pity-text').textContent =
+        pitySpent >= cfg.pityMax ? `🔥 已達保夾 (${pitySpent}/${cfg.pityMax}幣) - 本局必強爪！` : `${pitySpent} / ${cfg.pityMax} 幣`;
+
+      document.getElementById('btn-drop').disabled = (clawState !== 'READY');
+    }
+
+    function insertCoin() {
+      const cfg = MACHINES[currentMachineKey];
+      if (walletCoins < cfg.cost) {
+        showToast('⚠️ 金幣不足！請按右上角免費領金幣');
+        return;
+      }
+      sfx.coin();
+      walletCoins -= cfg.cost;
+      credits += 1;
+      pitySpent += cfg.cost;
+
+      if (clawState === 'IDLE') {
+        startNewRound();
+      }
+      updateUI();
+    }
+
+    function startNewRound() {
+      if (credits <= 0) return;
+      credits -= 1;
+      const cfg = MACHINES[currentMachineKey];
+      isPityRound = (pitySpent >= cfg.pityMax);
+      if (isPityRound) {
+        showToast('🔥 保夾模式啟動！強爪鎖死不鬆手！');
+      }
+
+      clawState = 'READY';
+      timeLeft = 30;
+      document.getElementById('timer-display').textContent = `${timeLeft}s`;
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (clawState !== 'READY') {
+          clearInterval(timerInterval);
+          return;
+        }
+        timeLeft--;
+        document.getElementById('timer-display').textContent = `${timeLeft}s`;
+        if (timeLeft <= 0) {
+          clearInterval(timerInterval);
+          triggerDrop();
+        }
+      }, 1000);
+
+      updateUI();
+    }
+
+    function triggerDrop() {
+      if (clawState !== 'READY') return;
+      sfx.drop();
+      clawState = 'DROPPING';
+      stateTimer = 0;
+      document.getElementById('timer-display').textContent = '--';
+      updateUI();
+    }
+
+    // 鍵盤與觸控綁定
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') inputState.up = true;
+      if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') inputState.down = true;
+      if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') inputState.left = true;
+      if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') inputState.right = true;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (clawState === 'READY') triggerDrop();
+        else if (clawState === 'IDLE') insertCoin();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') inputState.up = false;
+      if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') inputState.down = false;
+      if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') inputState.left = false;
+      if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') inputState.right = false;
+    });
+
+    document.querySelectorAll('.d-btn').forEach(btn => {
+      const dir = btn.dataset.dir;
+      const start = (e) => { e.preventDefault(); inputState[dir] = true; btn.classList.add('pressed'); };
+      const end = (e) => { e.preventDefault(); inputState[dir] = false; btn.classList.remove('pressed'); };
+      btn.addEventListener('mousedown', start);
+      btn.addEventListener('mouseup', end);
+      btn.addEventListener('mouseleave', end);
+      btn.addEventListener('touchstart', start);
+      btn.addEventListener('touchend', end);
+    });
+
+    document.getElementById('btn-insert-coin').addEventListener('click', insertCoin);
+    document.getElementById('btn-drop').addEventListener('click', triggerDrop);
+    document.getElementById('btn-free-coin').addEventListener('click', () => {
+      walletCoins += 50;
+      sfx.coin();
+      updateUI();
+    });
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      loadMachineStage(currentMachineKey);
+    });
+
+    // 切換機台 Tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentMachineKey = btn.dataset.machine;
+        pitySpent = 0;
+        clawState = 'IDLE';
+        clawOpenRatio = 1.0;
+        winchBody.position.set(CHUTE_POS.x, GANTRY_TOP_Y, CHUTE_POS.z);
+        clawBody.position.set(CHUTE_POS.x, GANTRY_TOP_Y - ROPE_LENGTH, CHUTE_POS.z);
+        clawBody.velocity.set(0, 0, 0);
+        clawBody.angularVelocity.set(0, 0, 0);
+        loadMachineStage(currentMachineKey);
+      });
+    });
+
+    // 切換視角 (正面 / 側面 90° 睇深度)
+    document.getElementById('cam-front').addEventListener('click', (e) => {
+      document.getElementById('cam-front').classList.add('active');
+      document.getElementById('cam-side').classList.remove('active');
+      camera.position.set(0, 3.6, 6.4);
+      controls.target.set(0, 1.3, 0);
+      controls.update();
+    });
+    document.getElementById('cam-side').addEventListener('click', (e) => {
+      document.getElementById('cam-side').classList.add('active');
+      document.getElementById('cam-front').classList.remove('active');
+      camera.position.set(6.4, 3.4, 0);
+      controls.target.set(0, 1.3, 0);
+      controls.update();
+    });
+
+    // 物理碰撞框開關
+    document.getElementById('btn-debug').addEventListener('click', (e) => {
+      debugMode = !debugMode;
+      e.target.classList.toggle('active', debugMode);
+      e.target.textContent = `🔍 顯示物理碰撞框: ${debugMode ? '開' : '關'}`;
+      if (debugMode) rebuildDebugWireframes();
+      else clearDebugWireframes();
+    });
+
+    // ==========================================
+    // 9. 核心物理與夾爪狀態機循環 (Main Loop)
+    // ==========================================
+    const clock = new THREE.Clock();
+
+    function applyClawGripAssistance(dt, cfg) {
+      if (currentGripPower <= 0.05) return;
+
+      // 爪心下方抓握中心點
+      const graspCenter = new CANNON.Vec3(0, -0.32, 0);
+      const worldGraspPos = new CANNON.Vec3();
+      clawBody.pointToWorldFrame(graspCenter, worldGraspPos);
+
+      prizes.forEach(p => {
+        if (p.scored) return;
+        const dist = p.body.position.distanceTo(worldGraspPos);
+        // 若獎品位於爪片包圍範圍內，根據當前電磁鐵抓力 (currentGripPower) 施加夾緊向心力與摩擦托力
+        if (dist < 0.56) {
+          const pullDir = worldGraspPos.vsub(p.body.position);
+          const forceMag = 16.5 * currentGripPower;
+          p.body.applyForce(
+            new CANNON.Vec3(
+              pullDir.x * forceMag,
+              Math.max(0, pullDir.y * forceMag * 1.15) + 4.8 * currentGripPower,
+              pullDir.z * forceMag
+            ),
+            p.body.position
+          );
+          // 同步阻尼減少滑脫抖動
+          p.body.velocity.x = THREE.MathUtils.lerp(p.body.velocity.x, clawBody.velocity.x, 0.12 * currentGripPower);
+          p.body.velocity.z = THREE.MathUtils.lerp(p.body.velocity.z, clawBody.velocity.z, 0.12 * currentGripPower);
+        }
+      });
+    }
+
+    function updateClawStateMachine(dt) {
+      const cfg = MACHINES[currentMachineKey];
+      stateTimer += dt;
+
+      if (clawState === 'READY') {
+        clawOpenRatio = THREE.MathUtils.lerp(clawOpenRatio, 1.0, dt * 8);
+        currentGripPower = 0;
+
+        // 根據目前鏡頭方向轉換方向鍵，確保側面視角同樣直覺易控
+        const isSideCam = document.getElementById('cam-side').classList.contains('active');
+        let moveX = 0, moveZ = 0;
+        if (!isSideCam) {
+          if (inputState.left) moveX -= 1;
+          if (inputState.right) moveX += 1;
+          if (inputState.up) moveZ -= 1;
+          if (inputState.down) moveZ += 1;
+        } else {
+          if (inputState.left) moveZ += 1;
+          if (inputState.right) moveZ -= 1;
+          if (inputState.up) moveX -= 1;
+          if (inputState.down) moveX += 1;
+        }
+
+        winchBody.position.x = THREE.MathUtils.clamp(
+          winchBody.position.x + moveX * cfg.gantrySpeed * dt,
+          -CABINET_W / 2 + 0.42, CABINET_W / 2 - 0.42
+        );
+        winchBody.position.z = THREE.MathUtils.clamp(
+          winchBody.position.z + moveZ * cfg.gantrySpeed * dt,
+          -CABINET_D / 2 + 0.42, CABINET_D / 2 - 0.42
+        );
+
+      } else if (clawState === 'DROPPING') {
+        winchBody.position.y -= 1.65 * dt;
+        if (winchBody.position.y <= cfg.dropMinY + ROPE_LENGTH) {
+          winchBody.position.y = cfg.dropMinY + ROPE_LENGTH;
+          clawState = 'GRABBING';
+          stateTimer = 0;
+          sfx.grab();
+        }
+
+      } else if (clawState === 'GRABBING') {
+        // 一段強爪合攏
+        clawOpenRatio = Math.max(0.08, clawOpenRatio - dt * 2.2);
+        currentGripPower = cfg.strongGrip;
+        if (stateTimer > 0.65) {
+          clawState = 'ASCENDING';
+          stateTimer = 0;
+        }
+
+      } else if (clawState === 'ASCENDING') {
+        winchBody.position.y += 1.45 * dt;
+
+        // 模擬台式機「到頂二段弱爪（假強爪漏氣）」：上升過半後若非保夾局，抓力下降！
+        if (winchBody.position.y > GANTRY_TOP_Y - 0.45 && !isPityRound) {
+          if (currentGripPower > cfg.weakGrip + 0.05) {
+            sfx.slip();
+          }
+          currentGripPower = cfg.weakGrip;
+          if (currentMachineKey === 'three_claw') {
+            clawOpenRatio = THREE.MathUtils.lerp(clawOpenRatio, 0.36, dt * 3);
+          }
+        }
+
+        if (winchBody.position.y >= GANTRY_TOP_Y) {
+          winchBody.position.y = GANTRY_TOP_Y;
+          clawState = 'RETURNING';
+          stateTimer = 0;
+        }
+
+      } else if (clawState === 'RETURNING') {
+        const dx = CHUTE_POS.x - winchBody.position.x;
+        const dz = CHUTE_POS.z - winchBody.position.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist > 0.06) {
+          const speed = 1.65;
+          winchBody.position.x += (dx / dist) * speed * dt;
+          winchBody.position.z += (dz / dist) * speed * dt;
+        } else {
+          clawState = 'RELEASING';
+          stateTimer = 0;
+        }
+
+      } else if (clawState === 'RELEASING') {
+        clawOpenRatio = THREE.MathUtils.lerp(clawOpenRatio, 1.0, dt * 6);
+        currentGripPower = 0;
+
+        if (stateTimer > 1.1) {
+          if (credits > 0) {
+            startNewRound();
+          } else {
+            clawState = 'IDLE';
+            updateUI();
+          }
+        }
+      }
+
+      // 抑制爪體繞 Y 軸無止境自轉，保留 X/Z 軸鐘擺甩爪物理
+      clawBody.angularVelocity.y *= 0.85;
+      syncClawProngs(cfg);
+      applyClawGripAssistance(dt, cfg);
+    }
+
+    function checkPrizeScoring() {
+      prizes.forEach(p => {
+        if (!p.scored && p.body.position.y < -0.18) {
+          p.scored = true;
+          prizesWon += 1;
+          pitySpent = 0; // 出貨後重置保夾進度
+          sfx.win();
+          showToast('🎉 恭喜出貨！！獎品已入袋 🎉');
+          updateUI();
+        }
+      });
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      updateClawStateMachine(dt);
+      world.step(1 / 60, dt, 3);
+
+      // 同步天車與吊線視覺
+      gantryRailMesh.position.z = winchBody.position.z;
+      gantryCartMesh.position.set(winchBody.position.x, GANTRY_TOP_Y, winchBody.position.z);
+
+      clawVisualGroup.position.copy(clawBody.position);
+      clawVisualGroup.quaternion.copy(clawBody.quaternion);
+
+      const topAnchor = new THREE.Vector3(winchBody.position.x, GANTRY_TOP_Y, winchBody.position.z);
+      const clawTop = new THREE.Vector3(0, 0.2, 0).applyQuaternion(clawVisualGroup.quaternion).add(clawVisualGroup.position);
+      ropeLineGeo.setFromPoints([topAnchor, clawTop]);
+
+      // 同步所有獎品視覺
+      prizes.forEach(p => {
+        p.mesh.position.copy(p.body.position);
+        p.mesh.quaternion.copy(p.body.quaternion);
+      });
+
+      syncDebugWireframes();
+      controls.update();
+      renderer.render(scene, camera);
+      checkPrizeScoring();
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // 初始化第一台機並啟動循環
+    loadMachineStage(currentMachineKey);
+    animate();
+  </script>
+</body>
+</html>
